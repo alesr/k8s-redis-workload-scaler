@@ -144,6 +144,43 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
+##@ Raspberry Pi (k3s)
+
+PI_SSH_HOST ?= rbpi
+PI_SSH_KEY ?=
+DOCKER_PLATFORM ?= linux/arm64
+PI_IMG ?= k8s-redis-workload-scaler:manual-$(shell date +%Y%m%d-%H%M%S)
+
+PI_SSH := ssh $(if $(PI_SSH_KEY),-i $(PI_SSH_KEY),) $(PI_SSH_HOST)
+
+.PHONY: docker-build-arm64
+docker-build-arm64: ## Build manager image for DOCKER_PLATFORM (default linux/arm64).
+	$(CONTAINER_TOOL) build --platform $(DOCKER_PLATFORM) -t $(IMG) .
+
+.PHONY: pi-import-image
+pi-import-image: ## Import IMG into k3s on PI_SSH_HOST (docker save | ssh … k3s ctr import).
+	$(CONTAINER_TOOL) save $(IMG) | $(PI_SSH) 'sudo k3s ctr images import -'
+
+.PHONY: deploy-verify
+deploy-verify: ## Print operator pod status and CRD.
+	$(KUBECTL) get pods -n k8s-redis-workload-scaler-system
+	$(KUBECTL) get crd redisstreamscalers.autoscaling.alesr.me
+
+.PHONY: deploy-pi-local
+deploy-pi-local: ## Build arm64 image, import on Pi, deploy. Uses PI_IMG; set KUBECONFIG in env.
+	$(MAKE) docker-build-arm64 IMG=$(PI_IMG)
+	$(MAKE) pi-import-image IMG=$(PI_IMG) PI_SSH_HOST=$(PI_SSH_HOST) PI_SSH_KEY=$(PI_SSH_KEY)
+	$(MAKE) deploy IMG=$(PI_IMG)
+	$(MAKE) deploy-verify
+	@echo "Revert image pin: git checkout -- config/manager/kustomization.yaml"
+
+.PHONY: deploy-pi-ghcr
+deploy-pi-ghcr: ## Build/push arm64 to registry and deploy. Set PI_IMG=ghcr.io/alesr/k8s-redis-workload-scaler:tag
+	$(CONTAINER_TOOL) buildx build --platform $(DOCKER_PLATFORM) --push -t $(PI_IMG) .
+	$(MAKE) deploy IMG=$(PI_IMG)
+	$(MAKE) deploy-verify
+	@echo "Revert image pin: git checkout -- config/manager/kustomization.yaml"
+
 ##@ Dependencies
 
 ## Location to install dependencies to
