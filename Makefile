@@ -1,23 +1,15 @@
-# Image URL to use all building/pushing image targets
 IMG ?= controller:latest
-# YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
+
 YEAR ?= $(shell date +%Y)
 
-# Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
 ifeq (,$(shell go env GOBIN))
 GOBIN=$(shell go env GOPATH)/bin
 else
 GOBIN=$(shell go env GOBIN)
 endif
 
-# CONTAINER_TOOL defines the container tool to be used for building images.
-# Be aware that the target commands are only tested with Docker which is
-# scaffolded by default. However, you might want to replace it to use other
-# tools. (i.e. podman)
 CONTAINER_TOOL ?= docker
 
-# Setting SHELL to bash allows bash commands to be executed by recipes.
-# Options are set to exit when a recipe line exits non-zero or a piped command fails.
 SHELL = /usr/bin/env bash -o pipefail
 .SHELLFLAGS = -ec
 
@@ -48,7 +40,7 @@ vet: ## Run go vet against code.
 
 .PHONY: test
 test: manifests generate fmt vet setup-envtest ## Run tests.
-	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test ./... -coverprofile cover.out
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" go test ./... -v -race -coverprofile cover.out
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
@@ -153,6 +145,38 @@ deploy-rbpi: ## Build arm64 image, import on rbpi, deploy (set KUBECONFIG).
 	$(MAKE) rbpi-verify
 	@echo "Revert image pin: git checkout -- config/manager/kustomization.yaml"
 
+##@ scale test
+
+LOAD_NS ?= default
+LOAD_REDIS_DEPLOY ?= redis
+LOAD_STREAM ?= events
+LOAD_GROUP ?= workers
+LOAD_COUNT ?= 80
+LOAD_DEPLOY ?= worker-deployment
+LOAD_SCALER ?= redisstreamscaler-sample
+
+LOAD_REDIS_EXEC = $(KUBECTL) exec -n $(LOAD_NS) deploy/$(LOAD_REDIS_DEPLOY) -- redis-cli
+
+.PHONY: scale-load
+scale-load: ## XADD messages on LOAD_STREAM (Redis deploy + RedisStreamScaler required).
+	$(LOAD_REDIS_EXEC) XGROUP CREATE $(LOAD_STREAM) $(LOAD_GROUP) $$ MKSTREAM 2>/dev/null || true
+	@for i in $$(seq 1 $(LOAD_COUNT)); do \
+		$(LOAD_REDIS_EXEC) XADD $(LOAD_STREAM) '*' payload $$i >/dev/null; \
+	done
+	@echo "Added $(LOAD_COUNT) messages to $(LOAD_STREAM). Run: make scale-observe"
+
+.PHONY: scale-observe
+scale-observe: ## Watch deployment replicas and RedisStreamScaler status (Ctrl+C to stop).
+	watch -n 2 -- \
+		"$(KUBECTL) get deploy $(LOAD_DEPLOY) -n $(LOAD_NS); \
+		echo; \
+		$(KUBECTL) get redisstreamscaler $(LOAD_SCALER) -n $(LOAD_NS) -o custom-columns=NAME:.metadata.name,BACKLOG:.status.currentBacklog,REPLICAS:.status.currentReplicas,READY:.status.conditions[?(@.type==\"Available\")].status"
+
+.PHONY: scale-load-clear
+scale-load-clear: ## XTRIM stream empty; scale-down may wait for cooldownPeriod.
+	$(LOAD_REDIS_EXEC) XTRIM $(LOAD_STREAM) MAXLEN 0
+	@echo "Cleared $(LOAD_STREAM). Scale-down may wait for cooldownPeriod on the CR."
+
 ##@ Dependencies
 
 ## Location to install dependencies to
@@ -207,13 +231,11 @@ $(ENVTEST): $(LOCALBIN)
 
 .PHONY: golangci-lint
 golangci-lint: $(GOLANGCI_LINT) ## Download golangci-lint locally if necessary.
-$(GOLANGCI_LINT): $(LOCALBIN)
+$(GOLANGCI_LINT): $(LOCALBIN) .custom-gcl.yml
 	$(call go-install-tool,$(GOLANGCI_LINT),github.com/golangci/golangci-lint/v2/cmd/golangci-lint,$(GOLANGCI_LINT_VERSION))
-	@test -f .custom-gcl.yml && { \
-		echo "Building custom golangci-lint with plugins..." && \
-		$(GOLANGCI_LINT) custom --destination $(LOCALBIN) --name golangci-lint-custom && \
-		mv -f $(LOCALBIN)/golangci-lint-custom $(GOLANGCI_LINT); \
-	} || true
+	@echo "Building custom golangci-lint with plugins..."
+	$(GOLANGCI_LINT) custom --destination $(LOCALBIN) --name golangci-lint-custom
+	mv -f $(LOCALBIN)/golangci-lint-custom $(GOLANGCI_LINT)
 
 # go-install-tool will 'go install' any package with custom target and name of binary, if it doesn't exist
 # $1 - target path with name of binary

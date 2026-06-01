@@ -181,7 +181,7 @@ func main() {
 	if err := (&controller.RedisStreamScalerReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("redisstreamscaler-controller"),
+		Recorder: mgr.GetEventRecorderFor("redisstreamscaler-controller"), //nolint:staticcheck,lll
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "redisstreamscaler")
 		os.Exit(1)

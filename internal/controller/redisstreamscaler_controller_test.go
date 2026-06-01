@@ -61,7 +61,9 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-			defer rdb.Close()
+			defer func() {
+				Expect(rdb.Close()).To(Succeed())
+			}()
 
 			Expect(rdb.XGroupCreateMkStream(ctx, streamName, groupName, "0").Err()).NotTo(HaveOccurred())
 
@@ -96,10 +98,10 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 				Expect(k8sClient.Create(ctx, deploy)).To(Succeed())
 			}
 
-			var scaler *autoscalingv1alpha1.RedisStreamScaler
+			scaler := &autoscalingv1alpha1.RedisStreamScaler{}
 
 			err = k8sClient.Get(ctx, typeNamespacedName, scaler)
-			if err != nil && errors.IsNotFound(err) {
+			if errors.IsNotFound(err) {
 				resource := &autoscalingv1alpha1.RedisStreamScaler{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      resourceName,
@@ -116,18 +118,20 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
+			} else {
+				Expect(err).NotTo(HaveOccurred())
 			}
 		})
 
 		AfterEach(func() {
-			var resource *autoscalingv1alpha1.RedisStreamScaler
+			resource := &autoscalingv1alpha1.RedisStreamScaler{}
 
 			err := k8sClient.Get(ctx, typeNamespacedName, resource)
 			if err == nil {
 				Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 			}
 
-			var deploy *appsv1.Deployment
+			deploy := &appsv1.Deployment{}
 
 			err = k8sClient.Get(ctx, types.NamespacedName{Name: deploymentName, Namespace: "default"}, deploy)
 			if err == nil {

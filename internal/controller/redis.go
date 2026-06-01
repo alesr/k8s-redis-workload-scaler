@@ -99,15 +99,15 @@ func (p *redisClientPool) get(cfg redisConnConfig) *redis.Client {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if client, ok := p.clients[key]; ok {
-		return client
+	if c, ok := p.clients[key]; ok {
+		return c
 	}
 
 	opts := &redis.Options{Addr: cfg.addr}
 	if cfg.password != "" {
 		opts.Password = cfg.password
 	}
-	client := redis.NewClient(opts)
-	p.clients[key] = client
-	return client
+	rdb := redis.NewClient(opts)
+	p.clients[key] = rdb
+	return rdb
 }

@@ -49,6 +49,16 @@ make deploy-rbpi
 
 Details: [docs/deploy.md](docs/deploy.md).
 
+## Scale test
+
+With operator, Redis, worker Deployment, and the sample CR applied:
+
+```bash
+make scale-load
+make scale-observe
+make scale-load-clear
+```
+
 ## RedisStreamScaler example
 
 ```yaml

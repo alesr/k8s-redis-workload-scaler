@@ -54,16 +54,23 @@ git checkout -- config/manager/kustomization.yaml
 make undeploy
 ```
 
-## Demo workload
+## Scale test
 
-Use the Redis FQDN when the operator runs in `k8s-redis-workload-scaler-system`:
+Apply the sample CR and your worker Deployment (name must match `scaleTargetRef` in the CR, default `worker-deployment`):
 
 ```bash
-kubectl apply -f config/samples/worker-deployment.yaml
 kubectl apply -f config/samples/autoscaling_v1alpha1_redisstreamscaler.yaml
 ```
 
-Load: `XADD` on stream `events` (group `workers`). Trim: `XTRIM events MAXLEN 0` to scale down after cooldown.
+Redis must be reachable at the address in the CR (e.g. `redis.default.svc.cluster.local:6379`). Makefile targets exec into `deploy/redis` in `default`:
+
+```bash
+make scale-load          # XADD backlog on stream events / group workers
+make scale-observe       # watch replicas + scaler status (Ctrl+C to stop)
+make scale-load-clear    # XTRIM stream; scale-down waits for cooldownPeriod
+```
+
+Override defaults if needed: `LOAD_NS`, `LOAD_REDIS_DEPLOY`, `LOAD_STREAM`, `LOAD_GROUP`, `LOAD_COUNT`, `LOAD_DEPLOY`, `LOAD_SCALER`.
 
 ## GitHub Actions
 
@@ -75,5 +82,5 @@ Push to `main` builds an arm64 image on GHCR and runs `make deploy` on rbpi via 
 |---------|-----|
 | `Degraded` / `no such host` for `redis` | `redis.<namespace>.svc.cluster.local:6379` |
 | Manager `ImagePullBackOff` | Image must be arm64 and present on rbpi (local import or GHCR pull) |
-| Worker `ImagePullBackOff` | Use a real image (sample: `busybox:1.36`) |
+| Worker `ImagePullBackOff` | Fix your worker Deployment image |
 | SSH import fails | Check `Host rbpi` in `~/.ssh/config` or set `RBPI_SSH_KEY` |
