@@ -1,0 +1,16 @@
+apiVersion: autoscaling.alesr.me/v1alpha1
+kind: RedisStreamScaler
+metadata:
+  name: redisstreamscaler-sample
+  namespace: default
+spec:
+  scaleTargetRef: worker-deployment
+  # FQDN required when Redis runs in another namespace (operator is in k8s-redis-workload-scaler-system).
+  redisAddr: redis.default.svc.cluster.local:6379
+  streamName: events
+  groupName: workers
+  minReplicas: 1
+  maxReplicas: 5
+  tasksPerPod: 10
+  cooldownPeriod: 30s
+  pollInterval: 5s

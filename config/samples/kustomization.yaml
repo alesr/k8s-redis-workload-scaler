@@ -1,0 +1,4 @@
+## Example manifests (not installed by make deploy)
+resources:
+- autoscaling_v1alpha1_redisstreamscaler.yaml
+# - worker-deployment.yaml

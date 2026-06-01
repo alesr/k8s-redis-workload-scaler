@@ -1,0 +1,7 @@
+# Built by config/default — not standalone.
+resources:
+- bases/autoscaling.alesr.me_redisstreamscalers.yaml
+# +kubebuilder:scaffold:crdkustomizeresource
+
+patches:
+# +kubebuilder:scaffold:crdkustomizewebhookpatch

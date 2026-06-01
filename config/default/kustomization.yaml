@@ -1,0 +1,7 @@
+namespace: k8s-redis-workload-scaler-system
+namePrefix: k8s-redis-workload-scaler-
+
+resources:
+- ../crd
+- ../rbac
+- ../manager
