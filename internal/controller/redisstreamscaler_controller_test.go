@@ -50,6 +50,7 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 
 		BeforeEach(func() {
 			ctx = context.Background()
+
 			typeNamespacedName = types.NamespacedName{
 				Name:      resourceName,
 				Namespace: "default",
@@ -61,9 +62,11 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 
 			rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 			defer rdb.Close()
+
 			Expect(rdb.XGroupCreateMkStream(ctx, streamName, groupName, "0").Err()).NotTo(HaveOccurred())
 
 			replicas := int32(1)
+
 			deploy := &appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      deploymentName,
@@ -87,12 +90,14 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 					},
 				},
 			}
+
 			err = k8sClient.Get(ctx, types.NamespacedName{Name: deploymentName, Namespace: "default"}, deploy)
 			if err != nil && errors.IsNotFound(err) {
 				Expect(k8sClient.Create(ctx, deploy)).To(Succeed())
 			}
 
-			scaler := &autoscalingv1alpha1.RedisStreamScaler{}
+			var scaler *autoscalingv1alpha1.RedisStreamScaler
+
 			err = k8sClient.Get(ctx, typeNamespacedName, scaler)
 			if err != nil && errors.IsNotFound(err) {
 				resource := &autoscalingv1alpha1.RedisStreamScaler{
@@ -115,13 +120,15 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 		})
 
 		AfterEach(func() {
-			resource := &autoscalingv1alpha1.RedisStreamScaler{}
+			var resource *autoscalingv1alpha1.RedisStreamScaler
+
 			err := k8sClient.Get(ctx, typeNamespacedName, resource)
 			if err == nil {
 				Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 			}
 
-			deploy := &appsv1.Deployment{}
+			var deploy *appsv1.Deployment
+
 			err = k8sClient.Get(ctx, types.NamespacedName{Name: deploymentName, Namespace: "default"}, deploy)
 			if err == nil {
 				Expect(k8sClient.Delete(ctx, deploy)).To(Succeed())
@@ -141,9 +148,11 @@ var _ = Describe("RedisStreamScaler Controller", func() {
 			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: typeNamespacedName,
 			})
+
 			Expect(err).NotTo(HaveOccurred())
 
 			var updated autoscalingv1alpha1.RedisStreamScaler
+
 			Expect(k8sClient.Get(ctx, typeNamespacedName, &updated)).To(Succeed())
 			Expect(updated.Status.CurrentReplicas).To(Equal(int32(1)))
 		})

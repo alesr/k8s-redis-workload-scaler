@@ -61,9 +61,9 @@ func resolveRedisConfig(ctx context.Context, c client.Client, namespace string, 
 		if err != nil {
 			return cfg, fmt.Errorf("redis password secret: %w", err)
 		}
+
 		cfg.password = password
 	}
-
 	return cfg, nil
 }
 
@@ -71,10 +71,12 @@ func readSecretKey(ctx context.Context, c client.Client, namespace string, ref *
 	if ref == nil {
 		return "", fmt.Errorf("secret key selector is nil")
 	}
+
 	var secret corev1.Secret
 	if err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name}, &secret); err != nil {
 		return "", err
 	}
+
 	value, ok := secret.Data[ref.Key]
 	if !ok {
 		return "", fmt.Errorf("secret %s/%s has no key %q", namespace, ref.Name, ref.Key)

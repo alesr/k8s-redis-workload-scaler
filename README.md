@@ -9,6 +9,18 @@ Kubernetes operator that scales a Deployment from **Redis Stream consumer-group 
 - Sets `Deployment.spec.replicas` with min/max, `tasksPerPod`, and scale-down cooldown after scale-up
 - **Leader election** enabled by default (single active reconciler)
 
+## How scaling works
+
+Each reconcile (on a timer and when the CR or target Deployment changes):
+
+1. **Backlog** — `XINFO GROUPS` on `streamName`; for `groupName`, backlog = `pending + lag` (unclaimed messages plus messages not yet delivered to consumers).
+2. **Desired replicas** — `ceil(backlog / tasksPerPod)`, then clamped to `minReplicas` … `maxReplicas`.
+3. **Apply** — patch `Deployment.spec.replicas` when desired differs from current.
+
+**Scale-up** happens as soon as backlog needs more pods. **Scale-down** is delayed: for `cooldownPeriod` after the last scale-up, the operator will not reduce replicas even if backlog drops (scale-down is allowed once that window passes). That asymmetry gives workers time to finish in-flight work; pair it with a sensible `terminationGracePeriodSeconds` on the worker Deployment.
+
+Scaling logic lives in [`autoscaler-engine`](https://github.com/alesr/autoscaler-engine); this operator wires it to Kubernetes and Redis. Do not run HPA on the same Deployment.
+
 ## Project layout
 
 ```
@@ -16,14 +28,14 @@ api/v1alpha1/          CRD types (+ kubebuilder markers)
 internal/controller/   Reconciler and Redis/Deployment adapters
 cmd/main.go            Manager entrypoint
 config/                Kustomize (CRD, RBAC, manager, default bundle)
-docs/deploy.md         Deploy to k3s (Raspberry Pi)
+docs/deploy.md         Deploy to rbpi
 hack/boilerplate.go.txt  License header for make generate
 ```
 
 ## Development
 
 ```bash
-make manifests generate   # after API marker changes
+make manifests generate
 make test
 make lint
 ```
@@ -31,22 +43,11 @@ make lint
 ## Deploy
 
 ```bash
-export IMG=<registry>/k8s-redis-workload-scaler:<tag>
-make docker-build-arm64 IMG=$IMG
-make deploy IMG=$IMG
+export KUBECONFIG=/path/to/alesrpi-lab-iac/kubeconfig.yaml
+make deploy-rbpi
 ```
 
-**Raspberry Pi without a registry:**
-
-```bash
-export KUBECONFIG=/path/to/kubeconfig.yaml
-make deploy-pi-local
-# Optional: PI_SSH_HOST=rbpi PI_SSH_KEY=$HOME/.../alesrpi
-```
-
-**Pi via GHCR:** `make deploy-pi-ghcr PI_IMG=ghcr.io/alesr/k8s-redis-workload-scaler:<tag>`
-
-Run `make help` for all targets. Details: [docs/deploy.md](docs/deploy.md).
+Details: [docs/deploy.md](docs/deploy.md).
 
 ## RedisStreamScaler example
 
@@ -62,16 +63,6 @@ spec:
   cooldownPeriod: 30s
   pollInterval: 5s
 ```
-
-Do **not** attach HPA to the same Deployment.
-
-## CI
-
-| Workflow | Purpose |
-|----------|---------|
-| `test.yml` | Unit tests |
-| `lint.yml` | golangci-lint |
-| `deploy.yaml` | `main` → arm64 + `make deploy` via Tailscale |
 
 ## License
 

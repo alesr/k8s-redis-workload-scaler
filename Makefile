@@ -24,19 +24,6 @@ SHELL = /usr/bin/env bash -o pipefail
 .PHONY: all
 all: build
 
-##@ General
-
-# The help target prints out all targets with their descriptions organized
-# beneath their categories. The categories are represented by '##@' and the
-# target descriptions by '##'. The awk command is responsible for reading the
-# entire set of makefiles included in this invocation, looking for lines of the
-# file as xyz: ## something, and then pretty-format the target and help. Then,
-# if there's a line with ##@ something, that gets pretty-printed as a category.
-# More info on the usage of ANSI control characters for terminal formatting:
-# https://en.wikipedia.org/wiki/ANSI_escape_code#SGR_parameters
-# More info on the awk command:
-# http://linuxcommand.org/lc3_adv_awk.php
-
 .PHONY: help
 help: ## Display this help.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
@@ -96,13 +83,7 @@ docker-build: ## Build docker image with the manager.
 docker-push: ## Push docker image with the manager.
 	$(CONTAINER_TOOL) push ${IMG}
 
-# PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
-# architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
-# - be able to use docker buildx. More info: https://docs.docker.com/build/buildx/
-# - have enabled BuildKit. More info: https://docs.docker.com/develop/develop-images/build_enhancements/
-# - be able to push the image to your registry (i.e. if you do not set a valid value via IMG=<myregistry/image:<tag>> then the export will fail)
-# To adequately provide solutions that are compatible with multiple platforms, you should consider using this option.
-PLATFORMS ?= linux/arm64,linux/amd64,linux/s390x,linux/ppc64le
+PLATFORMS ?= linux/arm64
 .PHONY: docker-buildx
 docker-buildx: ## Build and push docker image for the manager for cross-platform support
 	# copy existing Dockerfile and insert --platform=${BUILDPLATFORM} into Dockerfile.cross, and preserve the original Dockerfile
@@ -144,41 +125,32 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
-##@ Raspberry Pi (k3s)
+##@ rbpi
 
-PI_SSH_HOST ?= rbpi
-PI_SSH_KEY ?=
-DOCKER_PLATFORM ?= linux/arm64
-PI_IMG ?= k8s-redis-workload-scaler:manual-$(shell date +%Y%m%d-%H%M%S)
+RBPI_IMG ?= k8s-redis-workload-scaler:manual-$(shell date +%Y%m%d-%H%M%S)
+RBPI_SSH_KEY ?=
 
-PI_SSH := ssh $(if $(PI_SSH_KEY),-i $(PI_SSH_KEY),) $(PI_SSH_HOST)
+RBPI_SSH := ssh $(if $(RBPI_SSH_KEY),-i $(RBPI_SSH_KEY),) rbpi
 
-.PHONY: docker-build-arm64
-docker-build-arm64: ## Build manager image for DOCKER_PLATFORM (default linux/arm64).
-	$(CONTAINER_TOOL) build --platform $(DOCKER_PLATFORM) -t $(IMG) .
+.PHONY: rbpi-build-image
+rbpi-build-image: ## Build manager image (linux/arm64) for rbpi.
+	$(CONTAINER_TOOL) build --platform linux/arm64 -t $(IMG) .
 
-.PHONY: pi-import-image
-pi-import-image: ## Import IMG into k3s on PI_SSH_HOST (docker save | ssh … k3s ctr import).
-	$(CONTAINER_TOOL) save $(IMG) | $(PI_SSH) 'sudo k3s ctr images import -'
+.PHONY: rbpi-import-image
+rbpi-import-image: ## Import IMG into k3s on rbpi (docker save | ssh rbpi …).
+	$(CONTAINER_TOOL) save $(IMG) | $(RBPI_SSH) 'sudo k3s ctr images import -'
 
-.PHONY: deploy-verify
-deploy-verify: ## Print operator pod status and CRD.
+.PHONY: rbpi-verify
+rbpi-verify: ## Print operator pod status and CRD on rbpi.
 	$(KUBECTL) get pods -n k8s-redis-workload-scaler-system
 	$(KUBECTL) get crd redisstreamscalers.autoscaling.alesr.me
 
-.PHONY: deploy-pi-local
-deploy-pi-local: ## Build arm64 image, import on Pi, deploy. Uses PI_IMG; set KUBECONFIG in env.
-	$(MAKE) docker-build-arm64 IMG=$(PI_IMG)
-	$(MAKE) pi-import-image IMG=$(PI_IMG) PI_SSH_HOST=$(PI_SSH_HOST) PI_SSH_KEY=$(PI_SSH_KEY)
-	$(MAKE) deploy IMG=$(PI_IMG)
-	$(MAKE) deploy-verify
-	@echo "Revert image pin: git checkout -- config/manager/kustomization.yaml"
-
-.PHONY: deploy-pi-ghcr
-deploy-pi-ghcr: ## Build/push arm64 to registry and deploy. Set PI_IMG=ghcr.io/alesr/k8s-redis-workload-scaler:tag
-	$(CONTAINER_TOOL) buildx build --platform $(DOCKER_PLATFORM) --push -t $(PI_IMG) .
-	$(MAKE) deploy IMG=$(PI_IMG)
-	$(MAKE) deploy-verify
+.PHONY: deploy-rbpi
+deploy-rbpi: ## Build arm64 image, import on rbpi, deploy (set KUBECONFIG).
+	$(MAKE) rbpi-build-image IMG=$(RBPI_IMG)
+	$(MAKE) rbpi-import-image IMG=$(RBPI_IMG) RBPI_SSH_KEY=$(RBPI_SSH_KEY)
+	$(MAKE) deploy IMG=$(RBPI_IMG)
+	$(MAKE) rbpi-verify
 	@echo "Revert image pin: git checkout -- config/manager/kustomization.yaml"
 
 ##@ Dependencies

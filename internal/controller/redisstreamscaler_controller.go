@@ -58,10 +58,12 @@ type k8sBacklogProvider struct {
 
 func (p *k8sBacklogProvider) GetBacklog(ctx context.Context) (int64, error) {
 	adapter := adapters.NewRedisBacklog(p.redisClient, p.streamName, p.groupName)
+
 	backlog, err := adapter.GetBacklog(ctx)
 	if err != nil {
 		return 0, err
 	}
+
 	p.lastBacklog = backlog
 	return backlog, nil
 }
@@ -77,14 +79,17 @@ type k8sWorkloadScaler struct {
 
 func (s *k8sWorkloadScaler) GetReplicas(ctx context.Context) (int32, error) {
 	var deploy appsv1.Deployment
+
 	if err := s.client.Get(ctx, client.ObjectKey{Namespace: s.namespace, Name: s.targetRef}, &deploy); err != nil {
 		return 0, err
 	}
 
 	replicas := int32(1)
+
 	if deploy.Spec.Replicas != nil {
 		replicas = *deploy.Spec.Replicas
 	}
+
 	s.currentReplicas = replicas
 	s.desiredReplicas = replicas
 	return replicas, nil
@@ -92,13 +97,17 @@ func (s *k8sWorkloadScaler) GetReplicas(ctx context.Context) (int32, error) {
 
 func (s *k8sWorkloadScaler) SetReplicas(ctx context.Context, replicas int32) error {
 	var deploy appsv1.Deployment
+
 	if err := s.client.Get(ctx, client.ObjectKey{Namespace: s.namespace, Name: s.targetRef}, &deploy); err != nil {
 		return err
 	}
+
 	deploy.Spec.Replicas = &replicas
+
 	if err := s.client.Update(ctx, &deploy); err != nil {
 		return err
 	}
+
 	s.desiredReplicas = replicas
 	return nil
 }
@@ -124,6 +133,7 @@ func (r *RedisStreamScalerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 
 	var instance autoscalingv1alpha1.RedisStreamScaler
+
 	if err := r.Get(ctx, req.NamespacedName, &instance); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -148,6 +158,7 @@ func (r *RedisStreamScalerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		streamName:  instance.Spec.StreamName,
 		groupName:   instance.Spec.GroupName,
 	}
+
 	scal := &k8sWorkloadScaler{
 		client:    r.Client,
 		namespace: instance.Namespace,
@@ -162,6 +173,7 @@ func (r *RedisStreamScalerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 
 	eng := engine.New(slog.Default(), prov, scal, cfg)
+
 	newScaleUpTime, err := eng.Reconcile(ctx, lastScaleUpTime)
 	if err != nil {
 		return r.failReconcile(ctx, &instance, err)
@@ -182,6 +194,7 @@ func (r *RedisStreamScalerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		Reason:  "ScalingActive",
 		Message: "Metrics processed and target Deployment synchronized",
 	})
+
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type:    "Degraded",
 		Status:  metav1.ConditionFalse,
@@ -198,7 +211,6 @@ func (r *RedisStreamScalerReconciler) Reconcile(ctx context.Context, req ctrl.Re
 			"Scaled Deployment %s from %d to %d replicas (backlog %d)",
 			instance.Spec.ScaleTargetRef, replicasBefore, scal.desiredReplicas, prov.lastBacklog)
 	}
-
 	return ctrl.Result{RequeueAfter: pollInterval(instance.Spec)}, nil
 }
 
@@ -210,12 +222,14 @@ func (r *RedisStreamScalerReconciler) failReconcile(
 	log.FromContext(ctx).Error(err, "Scaling evaluation loop encountered an execution error")
 
 	status := instance.Status
+
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type:    "Degraded",
 		Status:  metav1.ConditionTrue,
 		Reason:  "EngineExecutionFailed",
 		Message: err.Error(),
 	})
+
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type:    "Available",
 		Status:  metav1.ConditionFalse,
@@ -240,9 +254,11 @@ func (r *RedisStreamScalerReconciler) patchStatus(
 ) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var latest autoscalingv1alpha1.RedisStreamScaler
+
 		if err := r.Get(ctx, nn, &latest); err != nil {
 			return err
 		}
+
 		latest.Status = status
 		return r.Status().Update(ctx, &latest)
 	})
@@ -253,6 +269,7 @@ func (r *RedisStreamScalerReconciler) currentTargetReplicas(
 	instance *autoscalingv1alpha1.RedisStreamScaler,
 ) (int32, error) {
 	var deploy appsv1.Deployment
+
 	if err := r.Get(ctx, client.ObjectKey{
 		Namespace: instance.Namespace,
 		Name:      instance.Spec.ScaleTargetRef,
@@ -262,6 +279,7 @@ func (r *RedisStreamScalerReconciler) currentTargetReplicas(
 		}
 		return 0, err
 	}
+
 	if deploy.Spec.Replicas == nil {
 		return 1, nil
 	}
@@ -292,11 +310,13 @@ func (r *RedisStreamScalerReconciler) deploymentToRedisStreamScalers(
 	}
 
 	var list autoscalingv1alpha1.RedisStreamScalerList
+
 	if err := r.List(ctx, &list, client.InNamespace(deploy.Namespace)); err != nil {
 		return nil
 	}
 
 	var requests []reconcile.Request
+
 	for i := range list.Items {
 		if list.Items[i].Spec.ScaleTargetRef == deploy.Name {
 			requests = append(requests, reconcile.Request{

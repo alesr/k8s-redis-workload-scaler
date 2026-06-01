@@ -1,19 +1,19 @@
-# Deploy to k3s (Raspberry Pi)
+# Deploy to rbpi
 
-The Pi runs **linux/arm64**. Deploy with Kustomize: `make deploy` applies `config/default`.
+k3s on **rbpi** (linux/arm64). `make deploy-rbpi` builds the image, imports it over SSH, and applies manifests with `make deploy`.
 
 ## Prerequisites
 
-- `kubectl` and kubeconfig for the cluster
+- `kubectl` and kubeconfig for the rbpi cluster
 - Docker
-- SSH to the Pi for local image import (`PI_SSH_HOST`, optional `PI_SSH_KEY`)
+- SSH `Host rbpi` (see below)
 
 ```bash
-export KUBECONFIG=/path/to/kubeconfig.yaml   # e.g. alesrpi-lab-iac/kubeconfig.yaml
+export KUBECONFIG=/path/to/alesrpi-lab-iac/kubeconfig.yaml
 kubectl get nodes -o wide
 ```
 
-Configure SSH (example `~/.ssh/config`):
+`~/.ssh/config`:
 
 ```
 Host rbpi
@@ -22,47 +22,30 @@ Host rbpi
     IdentityFile /path/to/alesrpi-lab-iac/alesrpi
 ```
 
-## Quick deploy (Makefile)
-
-From the repo root:
+If the key is not in ssh config, pass it once:
 
 ```bash
-export KUBECONFIG=/path/to/kubeconfig.yaml
-
-# Build arm64, import into k3s via SSH, apply manifests (no registry)
-make deploy-pi-local
-
-# Or push to GHCR then deploy (needs docker login ghcr.io)
-make deploy-pi-ghcr PI_IMG=ghcr.io/alesr/k8s-redis-workload-scaler:manual-$(date +%Y%m%d)
+make deploy-rbpi RBPI_SSH_KEY=$HOME/path/to/alesrpi-lab-iac/alesrpi
 ```
 
-Override defaults:
+## Deploy
 
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `PI_IMG` | `k8s-redis-workload-scaler:manual-<timestamp>` | Image tag for Pi targets |
-| `PI_SSH_HOST` | `rbpi` | SSH host (`ssh` config or `user@ip`) |
-| `PI_SSH_KEY` | _(empty)_ | `-i` key path; omit if using `~/.ssh/config` |
-| `DOCKER_PLATFORM` | `linux/arm64` | `docker build --platform` |
+```bash
+export KUBECONFIG=/path/to/alesrpi-lab-iac/kubeconfig.yaml
+make deploy-rbpi
+```
 
-fish users run the same `make` commands.
+This runs:
 
-After deploy, optionally revert the image pin in git:
+1. `docker build --platform linux/arm64` (tag defaults to `k8s-redis-workload-scaler:manual-<timestamp>`; override with `RBPI_IMG=...`)
+2. `docker save | ssh rbpi sudo k3s ctr images import`
+3. `make deploy IMG=<that tag>`
+4. `kubectl get` pods in `k8s-redis-workload-scaler-system` and the CRD
+
+After deploy, revert the image pin if kustomization changed:
 
 ```bash
 git checkout -- config/manager/kustomization.yaml
-```
-
-## Step-by-step (equivalent to deploy-pi-local)
-
-```bash
-export KUBECONFIG=/path/to/kubeconfig.yaml
-export IMG=k8s-redis-workload-scaler:manual-$(date +%Y%m%d)
-
-make docker-build-arm64 IMG=$IMG
-make pi-import-image IMG=$IMG PI_SSH_HOST=rbpi PI_SSH_KEY=$HOME/path/to/alesrpi
-make deploy IMG=$IMG
-make deploy-verify
 ```
 
 ## Undeploy
@@ -73,7 +56,7 @@ make undeploy
 
 ## Demo workload
 
-Use **FQDN** for Redis when the operator runs in `k8s-redis-workload-scaler-system`:
+Use the Redis FQDN when the operator runs in `k8s-redis-workload-scaler-system`:
 
 ```bash
 kubectl apply -f config/samples/worker-deployment.yaml
@@ -84,13 +67,13 @@ Load: `XADD` on stream `events` (group `workers`). Trim: `XTRIM events MAXLEN 0`
 
 ## GitHub Actions
 
-On push to `main`: Tailscale → `make deploy` with `ghcr.io/<repo>:<sha>` (arm64). See [`.github/workflows/deploy.yaml`](../.github/workflows/deploy.yaml).
+Push to `main` builds an arm64 image on GHCR and runs `make deploy` on rbpi via Tailscale. See [`.github/workflows/deploy.yaml`](../.github/workflows/deploy.yaml).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---------|-----|
 | `Degraded` / `no such host` for `redis` | `redis.<namespace>.svc.cluster.local:6379` |
-| Manager `ImagePullBackOff` | arm64 image on Pi; GHCR pull secret if private |
+| Manager `ImagePullBackOff` | Image must be arm64 and present on rbpi (local import or GHCR pull) |
 | Worker `ImagePullBackOff` | Use a real image (sample: `busybox:1.36`) |
-| SSH import fails | Check `PI_SSH_HOST` / `PI_SSH_KEY` or `~/.ssh/config` |
+| SSH import fails | Check `Host rbpi` in `~/.ssh/config` or set `RBPI_SSH_KEY` |

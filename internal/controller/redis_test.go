@@ -82,5 +82,4 @@ func TestReadSecretKey_NilRef(t *testing.T) {
 	}
 }
 
-// Ensure SecretKeySelector compiles with corev1 types used in API.
 var _ = corev1.SecretKeySelector{}
